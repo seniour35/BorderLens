@@ -1,0 +1,39 @@
+* text=auto eol=lf
+
+# Web, TypeScript, JSON ve betikler
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.jsx text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.json text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+
+# CI/CD ve yapılandırma
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+
+# Rust / Tauri
+*.rs text eol=lf
+
+# Windows betikleri (PowerShell 7+ LF ile sorunsuz çalışır; gerekirse crlf yapılabilir)
+*.ps1 text eol=lf
+*.psm1 text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# İkili dosyalar
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.exe binary
+*.dll binary
+*.pfx binary
+*.p12 binary
+*.woff2 binary
