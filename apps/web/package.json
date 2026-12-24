@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:worm": "node ./scripts/test-worm.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -21,4 +22,3 @@
     "vite": "^6.0.0"
   }
 }
-
