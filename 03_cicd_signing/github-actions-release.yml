@@ -5,6 +5,9 @@ on:
     tags:
       - "v*.*.*"
 
+permissions:
+  contents: write
+
 jobs:
   worm-and-web-verify:
     name: WORM Tests & Web Typecheck
@@ -35,11 +38,142 @@ jobs:
         working-directory: apps/web
         run: npx tsc --noEmit
 
-  build-desktop:
+  build-windows-nsis:
+    name: Build & Sign Windows NSIS
+    needs: worm-and-web-verify
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Build Tauri Windows artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Sign NSIS installer (Authenticode + RFC 3161 Timestamp)
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)) {
+            throw "WINDOWS_PFX_BASE64 secret tanimli degil; imzalama atlanamaz."
+          }
+
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+
+          if (-not $signtool) {
+            throw "signtool.exe bulunamadi."
+          }
+
+          $pfxPath = Join-Path $env:RUNNER_TEMP "borderlens-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+
+          try {
+            $installers = Get-ChildItem -Path "src-tauri", "apps" -Recurse -Filter "*-setup.exe" -ErrorAction SilentlyContinue
+            if (-not $installers) {
+              $installers = Get-ChildItem -Path "src-tauri", "apps" -Recurse -Include "*setup*.exe", "*nsis*.exe"
+            }
+            if (-not $installers) {
+              throw "Imzalanacak NSIS kurulum dosyasi bulunamadi."
+            }
+
+            $tsaUrls = @(
+              "http://timestamp.acs.microsoft.com",
+              "http://timestamp.digicert.com"
+            )
+
+            foreach ($exe in $installers) {
+              $signed = $false
+              foreach ($tsa in $tsaUrls) {
+                & $signtool sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_PFX_PASSWORD /tr $tsa /td SHA256 $exe.FullName
+                if ($LASTEXITCODE -eq 0) {
+                  $signed = $true
+                  break
+                }
+              }
+              if (-not $signed) {
+                throw "Authenticode imzalama basarisiz: $($exe.FullName)"
+              }
+
+              & $signtool verify /pa /v $exe.FullName
+              if ($LASTEXITCODE -ne 0) {
+                throw "Imza dogrulama basarisiz: $($exe.FullName)"
+              }
+            }
+          } finally {
+            Remove-Item -Path $pfxPath -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Generate SHA256SUMS.txt for release artifacts
+        shell: pwsh
+        run: |
+          $stageDir = Join-Path $env:RUNNER_TEMP "release-stage"
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+
+          $artifacts = Get-ChildItem -Path "src-tauri", "apps" -Recurse -Include "*.exe", "*.msi", "*.dmg", "*.AppImage", "*.deb", "*.sig" -ErrorAction SilentlyContinue |
+            Sort-Object Name -Unique
+
+          if (-not $artifacts) {
+            throw "SHA256SUMS.txt uretilecek artefakt bulunamadi."
+          }
+
+          foreach ($file in $artifacts) {
+            Copy-Item -Path $file.FullName -Destination (Join-Path $stageDir $file.Name) -Force
+          }
+
+          $lines = Get-ChildItem -Path $stageDir -File |
+            Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
+            Sort-Object Name |
+            ForEach-Object {
+              $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "{0}  {1}" -f $hash, $_.Name
+            }
+
+          $sumsPath = Join-Path $stageDir "SHA256SUMS.txt"
+          [IO.File]::WriteAllText($sumsPath, ($lines -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+          Get-Content -Path $sumsPath
+
+      - name: Upload signed NSIS & SHA256SUMS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-nsis-signed-${{ github.ref_name }}
+          path: |
+            ${{ runner.temp }}/release-stage/*
+          if-no-files-found: error
+
+  build-desktop-unix:
+    name: Build Desktop (macOS & Linux)
     needs: worm-and-web-verify
     strategy:
+      fail-fast: false
       matrix:
-        platform: [windows-latest, macos-latest, ubuntu-22.04]
+        platform: [macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
