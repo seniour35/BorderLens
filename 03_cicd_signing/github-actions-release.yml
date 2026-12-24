@@ -6,7 +6,37 @@ on:
       - "v*.*.*"
 
 jobs:
+  worm-and-web-verify:
+    name: WORM Tests & Web Typecheck
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Run WORM sequence unit tests
+        working-directory: apps/web
+        run: npm run test:worm
+
+      - name: Typecheck web app
+        working-directory: apps/web
+        run: npx tsc --noEmit
+
   build-desktop:
+    needs: worm-and-web-verify
     strategy:
       matrix:
         platform: [windows-latest, macos-latest, ubuntu-22.04]
