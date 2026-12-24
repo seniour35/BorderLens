@@ -1,0 +1,14 @@
+{
+  "project": "BorderLens",
+  "targets": {
+    "cls_max": 0.1,
+    "lcp_warning_sec": 2.5,
+    "lcp_critical_sec": 4.0,
+    "api_p95_warning_ms": 500,
+    "api_p95_critical_ms": 1500,
+    "error_5xx_warning_pct": 0.5,
+    "error_5xx_critical_pct": 1.0,
+    "db_pool_warning_pct": 80,
+    "db_pool_critical_pct": 90
+  }
+}
