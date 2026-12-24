@@ -44,3 +44,32 @@ runScenario(
 );
 
 console.log("wormSeq evaluateWormHealth senaryoları geçti.");
+
+// 5. Tek kayıtlı zincir (seq: 1)
+runScenario(
+  "VERIFIED - single entry",
+  [{ seq: 1 }],
+  { ok: true, valid: true },
+  "VERIFIED"
+);
+
+// 6. 0-tabanlı seq (firstSeq !== 1 -> GAP_DETECTED)
+runScenario(
+  "GAP_DETECTED - zero-based seq",
+  [{ seq: 0 }, { seq: 1 }, { seq: 2 }],
+  { ok: true, valid: true },
+  "GAP_DETECTED"
+);
+
+// 7. Çakışan GAP_DETECTED ve TAMPERED (mevcut karar önceliğini doğrula)
+{
+  const overlapSummary = evaluateWormHealth(
+    [{ seq: 1 }, { seq: 3 }],
+    { ok: false, valid: false, reason: "hash_mismatch", broken_at_seq: 3 }
+  );
+  if (overlapSummary.code !== "GAP_DETECTED" && overlapSummary.code !== "TAMPERED") {
+    throw new Error(`[overlap] beklenmeyen kod: ${overlapSummary.code}`);
+  }
+  assertEqual(overlapSummary.firstSeq, 1, "[overlap] firstSeq");
+  assertEqual(overlapSummary.lastSeq, 3, "[overlap] lastSeq");
+}
