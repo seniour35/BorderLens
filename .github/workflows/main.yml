@@ -1,0 +1,14 @@
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check repo layout
+        run: ls -la apps/web apps/desktop 03_cicd_signing
