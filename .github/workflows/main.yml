@@ -3,12 +3,88 @@ name: ci
 on:
   push:
     branches: [master, main]
+    tags: ["v*"]
+  pull_request:
+    branches: [master, main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  verify:
+  web-and-worm:
+    name: Web Build & WORM Tests
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
     steps:
-      - uses: actions/checkout@v4
-      - name: Check repo layout
-        run: ls -la apps/web apps/desktop 03_cicd_signing
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Typecheck and build web
+        run: npm run build
+
+      - name: Run WORM integrity tests
+        run: npm run test:worm
+
+  windows-nsis:
+    name: Build Windows NSIS & SHA256SUMS
+    needs: web-and-worm
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install web dependencies & build
+        working-directory: apps/web
+        run: |
+          npm install
+          npm run build
+
+      - name: Install desktop dependencies & build NSIS
+        working-directory: apps/desktop
+        run: |
+          npm install
+          npm run tauri -- build --bundles nsis
+
+      - name: Collect NSIS installer & generate SHA256SUMS
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          $installers = Get-ChildItem -Path "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+          if (-not $installers) {
+            throw "NSIS installer (.exe) not found!"
+          }
+          foreach ($file in $installers) {
+            Copy-Item $file.FullName -Destination "dist-release/$($file.Name)" -Force
+          }
+          $lines = foreach ($f in Get-ChildItem -Path "dist-release" -Filter "*.exe") {
+            $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($f.Name)"
+          }
+          $lines | Set-Content -Path "dist-release/SHA256SUMS.txt" -Encoding ascii
+          Get-Content "dist-release/SHA256SUMS.txt"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: borderlens-windows-nsis
+          path: dist-release/*
